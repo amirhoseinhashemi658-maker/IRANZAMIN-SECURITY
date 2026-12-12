@@ -17,6 +17,8 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.Gravity;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -119,71 +121,81 @@ public class MainActivity extends AppCompatActivity {
 
     private void showHome() {
         baseScreen();
+
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(20), dp(10), dp(20), dp(8));
-        TextView brand = label("IRANZAMIN", 16, ACCENT, true);
-        header.addView(brand, new LinearLayout.LayoutParams(0, dp(44), 1));
+        header.setPadding(dp(20), dp(8), dp(20), dp(4));
+        TextView brand = label("IRANZAMIN", 15, ACCENT, true);
+        header.addView(brand, new LinearLayout.LayoutParams(0, dp(42), 1));
         MaterialButton settings = button("تنظیمات", PANEL);
         settings.setOnClickListener(v -> showSettings());
-        header.addView(settings, new LinearLayout.LayoutParams(-2, dp(42)));
+        header.addView(settings, new LinearLayout.LayoutParams(-2, dp(40)));
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         homeContent = new LinearLayout(this);
         homeContent.setOrientation(LinearLayout.VERTICAL);
         homeContent.setGravity(Gravity.CENTER_HORIZONTAL);
-        homeContent.setPadding(dp(16), dp(16), dp(16), dp(24));
+        homeContent.setPadding(dp(16), dp(20), dp(16), dp(18));
         scroll.addView(homeContent);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        TextView clock = label(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()),
-                52, WHITE, true);
-        clock.setGravity(Gravity.CENTER);
-        homeContent.addView(clock, new LinearLayout.LayoutParams(-1, dp(76)));
-        TextView date = label(new SimpleDateFormat("EEEE، d MMMM", new Locale("fa"))
-                .format(new Date()), 15, MUTED, false);
-        date.setGravity(Gravity.CENTER);
-        homeContent.addView(date, new LinearLayout.LayoutParams(-1, dp(34)));
+        GestureDetector gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                if (e1 != null && e2 != null && e1.getY() - e2.getY() > dp(65)
+                        && Math.abs(vy) > Math.abs(vx)) {
+                    showAppDrawer();
+                    return true;
+                }
+                return false;
+            }
+        });
+        scroll.setOnTouchListener((v, event) -> gestures.onTouchEvent(event));
 
-        TextView dropHint = label("برای افزودن برنامه، آن را از فهرست به این صفحه بکشید",
-                12, MUTED, false);
-        dropHint.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, dp(42));
-        hintParams.topMargin = dp(8);
-        homeContent.addView(dropHint, hintParams);
+        TextView clock = label(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()),
+                48, WHITE, true);
+        clock.setGravity(Gravity.CENTER);
+        homeContent.addView(clock, new LinearLayout.LayoutParams(-1, dp(68)));
+        TextView date = label(new SimpleDateFormat("EEEE، d MMMM", new Locale("fa"))
+                .format(new Date()), 14, MUTED, false);
+        date.setGravity(Gravity.CENTER);
+        homeContent.addView(date, new LinearLayout.LayoutParams(-1, dp(30)));
+
+        LinearLayout.LayoutParams gridTitleParams = new LinearLayout.LayoutParams(-1, dp(36));
+        gridTitleParams.topMargin = dp(18);
+        TextView gridTitle = label("برنامه‌های منتخب", 14, WHITE, true);
+        homeContent.addView(gridTitle, gridTitleParams);
 
         homeContent.setOnDragListener((v, event) -> {
             if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
                 ClipData data = event.getClipData();
                 if (data != null && data.getItemCount() > 0) {
-                    String packageName = data.getItemAt(0).getText().toString();
-                    pinApp(packageName);
+                    pinApp(data.getItemAt(0).getText().toString());
                 }
-                return true;
             }
             return true;
         });
+        homeContent.setOnLongClickListener(v -> {
+            showHomeOptions();
+            return true;
+        });
+        homeContent.setClickable(true);
 
-        TextView pinnedTitle = label("برنامه‌های صفحه اصلی", 14, WHITE, true);
-        LinearLayout.LayoutParams pt = new LinearLayout.LayoutParams(-1, dp(38));
-        pt.topMargin = dp(10);
-        homeContent.addView(pinnedTitle, pt);
         renderPinnedApps();
-
         for (int id : new ArrayList<>(widgetIds)) addExistingWidget(id);
 
-        MaterialButton apps = button("همه برنامه‌ها", ACCENT);
-        apps.setTextColor(Color.WHITE);
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(50));
-        ap.topMargin = dp(18);
-        homeContent.addView(apps, ap);
-        apps.setOnClickListener(v -> showAppDrawer());
+        LinearLayout dock = new LinearLayout(this);
+        dock.setGravity(Gravity.CENTER);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setBackgroundColor(Color.rgb(17, 23, 34));
+        dock.setPadding(dp(8), dp(5), dp(8), dp(5));
+        renderDock(dock);
+        root.addView(dock, new LinearLayout.LayoutParams(-1, dp(76)));
 
-        TextView footer = label("IRANZAMIN LAUNCHER", 10, MUTED, false);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(10), 0, dp(12));
-        root.addView(footer);
+        TextView swipeHint = label("برای دیدن همه برنامه‌ها، صفحه را به بالا بکشید", 11, MUTED, false);
+        swipeHint.setGravity(Gravity.CENTER);
+        root.addView(swipeHint, new LinearLayout.LayoutParams(-1, dp(26)));
     }
 
     private void renderPinnedApps() {
@@ -193,15 +205,59 @@ public class MainActivity extends AppCompatActivity {
         gp.topMargin = dp(4);
         homeContent.addView(grid, gp);
         PackageManager pm = getPackageManager();
+        int count = 0;
         for (String packageName : new ArrayList<>(pinnedPackages)) {
             try {
                 ApplicationInfo app = pm.getApplicationInfo(packageName, 0);
-                grid.addView(appTile(app, pm.getApplicationLabel(app).toString(), false));
+                if (count < 4) { count++; continue; }
+                View tile = appTile(app, pm.getApplicationLabel(app).toString(), false);
+                GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
+                cell.width = 0;
+                cell.height = dp(88);
+                cell.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+                cell.setMargins(dp(2), dp(2), dp(2), dp(2));
+                grid.addView(tile, cell);
             } catch (PackageManager.NameNotFoundException ignored) {
                 pinnedPackages.remove(packageName);
                 saveLayout();
             }
         }
+        if (pinnedPackages.isEmpty()) {
+            TextView empty = label("هنوز برنامه‌ای انتخاب نشده است\nاز فهرست برنامه‌ها، یک برنامه را نگه دارید و به این صفحه بکشید.", 13, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(12), dp(20), dp(12), dp(20));
+            homeContent.addView(empty, new LinearLayout.LayoutParams(-1, dp(100)));
+        }
+    }
+
+    private void renderDock(LinearLayout dock) {
+        PackageManager pm = getPackageManager();
+        int count = 0;
+        for (String packageName : new ArrayList<>(pinnedPackages)) {
+            if (count >= 4) break;
+            try {
+                ApplicationInfo app = pm.getApplicationInfo(packageName, 0);
+                View tile = appTile(app, pm.getApplicationLabel(app).toString(), false);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+                dock.addView(tile, lp);
+                count++;
+            } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        if (count == 0) {
+            TextView emptyDock = label("برنامه‌های دلخواه را از فهرست به صفحه اصلی اضافه کنید", 11, MUTED, false);
+            emptyDock.setGravity(Gravity.CENTER);
+            dock.addView(emptyDock, new LinearLayout.LayoutParams(-1, -1));
+        }
+    }
+
+    private void showHomeOptions() {
+        String[] options = {"افزودن ویجت", "تنظیمات لانچر", "فهرست برنامه‌ها"};
+        new AlertDialog.Builder(this).setTitle("صفحه اصلی")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) showWidgetPicker();
+                    else if (which == 1) showSettings();
+                    else showAppDrawer();
+                }).show();
     }
 
     private void pinApp(String packageName) {
