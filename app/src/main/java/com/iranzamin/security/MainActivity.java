@@ -1,18 +1,23 @@
 package com.iranzamin.security;
 
+import android.app.Activity;
 import android.app.AlertDialog;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.GridLayout;
 import android.widget.ImageView;
@@ -31,43 +36,73 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
-
-    private static final int BG = Color.rgb(12, 16, 25);
+    private static final int BG = Color.rgb(10, 14, 22);
     private static final int PANEL = Color.rgb(25, 33, 47);
     private static final int ACCENT = Color.rgb(0, 174, 220);
     private static final int WHITE = Color.rgb(245, 248, 255);
     private static final int MUTED = Color.rgb(160, 174, 194);
+    private static final int HOST_ID = 2048;
+    private static final int REQUEST_BIND_WIDGET = 4101;
+    private static final int REQUEST_CONFIGURE_WIDGET = 4102;
+    private static final String PREFS = "launcher_layout";
 
     private LinearLayout root;
-    private List<ApplicationInfo> launchableApps;
-    private float downY;
+    private LinearLayout homeContent;
+    private List<ApplicationInfo> launchableApps = new ArrayList<>();
+    private AppWidgetManager widgetManager;
+    private AppWidgetHost widgetHost;
+    private SharedPreferences prefs;
+    private final Set<String> pinnedPackages = new HashSet<>();
+    private final List<Integer> widgetIds = new ArrayList<>();
+    private int pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
-    @Override
-    protected void onCreate(Bundle state) {
+    @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        widgetManager = AppWidgetManager.getInstance(this);
+        widgetHost = new AppWidgetHost(this, HOST_ID);
+        pinnedPackages.addAll(prefs.getStringSet("pinned_apps", new HashSet<>()));
+        for (String id : prefs.getStringSet("widget_ids", new HashSet<>())) {
+            try { widgetIds.add(Integer.parseInt(id)); } catch (NumberFormatException ignored) { }
+        }
         loadApps();
         showHome();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        try { widgetHost.startListening(); } catch (RuntimeException ignored) { }
+    }
+
+    @Override protected void onStop() {
+        try { widgetHost.stopListening(); } catch (RuntimeException ignored) { }
+        super.onStop();
+    }
+
+    private void saveLayout() {
+        prefs.edit().putStringSet("pinned_apps", new HashSet<>(pinnedPackages))
+                .putStringSet("widget_ids", widgetIds.stream()
+                        .map(String::valueOf).collect(java.util.stream.Collectors.toSet()))
+                .apply();
+    }
+
     private void loadApps() {
-        launchableApps = new ArrayList<>();
+        launchableApps.clear();
         PackageManager pm = getPackageManager();
-        List<ApplicationInfo> installed = pm.getInstalledApplications(PackageManager.GET_META_DATA);
-        for (ApplicationInfo app : installed) {
+        for (ApplicationInfo app : pm.getInstalledApplications(PackageManager.GET_META_DATA)) {
             if (pm.getLaunchIntentForPackage(app.packageName) != null
-                    && !getPackageName().equals(app.packageName)) {
-                launchableApps.add(app);
-            }
+                    && !getPackageName().equals(app.packageName)) launchableApps.add(app);
         }
         Collections.sort(launchableApps, new Comparator<ApplicationInfo>() {
-            @Override
-            public int compare(ApplicationInfo a, ApplicationInfo b) {
+            @Override public int compare(ApplicationInfo a, ApplicationInfo b) {
                 return pm.getApplicationLabel(a).toString()
                         .compareToIgnoreCase(pm.getApplicationLabel(b).toString());
             }
@@ -83,200 +118,273 @@ public class MainActivity extends AppCompatActivity {
 
     private void showHome() {
         baseScreen();
-
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(22), dp(12), dp(22), dp(8));
-        header.setOrientation(LinearLayout.HORIZONTAL);
-
+        header.setPadding(dp(20), dp(10), dp(20), dp(8));
         TextView brand = label("IRANZAMIN", 16, ACCENT, true);
-        header.addView(brand, new LinearLayout.LayoutParams(0, dp(48), 1));
-
-        MaterialButton settings = new MaterialButton(this);
-        settings.setText("تنظیمات");
-        settings.setTextSize(12);
-        settings.setTextColor(WHITE);
-        settings.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));
+        header.addView(brand, new LinearLayout.LayoutParams(0, dp(44), 1));
+        MaterialButton settings = button("تنظیمات", PANEL);
         settings.setOnClickListener(v -> showSettings());
-        header.addView(settings, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)));
+        header.addView(settings, new LinearLayout.LayoutParams(-2, dp(42)));
         root.addView(header);
 
-        LinearLayout center = new LinearLayout(this);
-        center.setGravity(Gravity.CENTER);
-        center.setOrientation(LinearLayout.VERTICAL);
-        center.setPadding(dp(20), dp(20), dp(20), dp(20));
+        ScrollView scroll = new ScrollView(this);
+        homeContent = new LinearLayout(this);
+        homeContent.setOrientation(LinearLayout.VERTICAL);
+        homeContent.setGravity(Gravity.CENTER_HORIZONTAL);
+        homeContent.setPadding(dp(16), dp(16), dp(16), dp(24));
+        scroll.addView(homeContent);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         TextView clock = label(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()),
-                54, WHITE, true);
-        center.addView(clock);
-
+                52, WHITE, true);
+        clock.setGravity(Gravity.CENTER);
+        homeContent.addView(clock, new LinearLayout.LayoutParams(-1, dp(76)));
         TextView date = label(new SimpleDateFormat("EEEE، d MMMM", new Locale("fa"))
-                .format(new Date()), 16, MUTED, false);
-        LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
-                -1, -2);
-        dateParams.topMargin = dp(8);
-        center.addView(date, dateParams);
+                .format(new Date()), 15, MUTED, false);
+        date.setGravity(Gravity.CENTER);
+        homeContent.addView(date, new LinearLayout.LayoutParams(-1, dp(34)));
 
-        TextView hint = label("برای دیدن برنامه‌ها، دکمه زیر را بزنید یا صفحه را به بالا بکشید",
-                13, MUTED, false);
-        hint.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
-        hintParams.topMargin = dp(34);
-        center.addView(hint, hintParams);
+        TextView dropHint = label("برای افزودن برنامه، آن را از فهرست به این صفحه بکشید",
+                12, MUTED, false);
+        dropHint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, dp(42));
+        hintParams.topMargin = dp(8);
+        homeContent.addView(dropHint, hintParams);
 
-        MaterialButton appsButton = new MaterialButton(this);
-        appsButton.setText("همه برنامه‌ها");
-        appsButton.setTextSize(16);
-        appsButton.setTextColor(Color.WHITE);
-        appsButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        appsButton.setOnClickListener(v -> showAppDrawer());
-        LinearLayout.LayoutParams appsParams = new LinearLayout.LayoutParams(-1, dp(54));
-        appsParams.topMargin = dp(18);
-        center.addView(appsButton, appsParams);
-
-        root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        TextView footer = label("IRANZAMIN LAUNCHER  •  لمس طولانی برای تنظیمات",
-                11, MUTED, false);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(dp(8), dp(12), dp(8), dp(20));
-        footer.setOnLongClickListener(v -> {
-            showSettings();
-            return true;
-        });
-        root.addView(footer);
-
-        root.setOnTouchListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                downY = event.getY();
-                return true;
-            }
-            if (event.getAction() == MotionEvent.ACTION_UP) {
-                float delta = downY - event.getY();
-                if (delta > dp(65)) {
-                    showAppDrawer();
-                    return true;
+        homeContent.setOnDragListener((v, event) -> {
+            if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
+                ClipData data = event.getClipData();
+                if (data != null && data.getItemCount() > 0) {
+                    String packageName = data.getItemAt(0).getText().toString();
+                    pinApp(packageName);
                 }
-            }
-            return true;
-        });
-        center.setOnTouchListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                downY = event.getY();
-                return true;
-            }
-            if (event.getAction() == MotionEvent.ACTION_UP) {
-                if (downY - event.getY() > dp(65)) showAppDrawer();
                 return true;
             }
             return true;
         });
+
+        TextView pinnedTitle = label("برنامه‌های صفحه اصلی", 14, WHITE, true);
+        LinearLayout.LayoutParams pt = new LinearLayout.LayoutParams(-1, dp(38));
+        pt.topMargin = dp(10);
+        homeContent.addView(pinnedTitle, pt);
+        renderPinnedApps();
+
+        for (int id : new ArrayList<>(widgetIds)) addExistingWidget(id);
+
+        MaterialButton apps = button("همه برنامه‌ها", ACCENT);
+        apps.setTextColor(Color.WHITE);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(50));
+        ap.topMargin = dp(18);
+        homeContent.addView(apps, ap);
+        apps.setOnClickListener(v -> showAppDrawer());
+
+        TextView footer = label("IRANZAMIN LAUNCHER", 10, MUTED, false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(10), 0, dp(12));
+        root.addView(footer);
+    }
+
+    private void renderPinnedApps() {
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(4);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2);
+        gp.topMargin = dp(4);
+        homeContent.addView(grid, gp);
+        PackageManager pm = getPackageManager();
+        for (String packageName : new ArrayList<>(pinnedPackages)) {
+            try {
+                ApplicationInfo app = pm.getApplicationInfo(packageName, 0);
+                grid.addView(appTile(app, pm.getApplicationLabel(app).toString(), false));
+            } catch (PackageManager.NameNotFoundException ignored) {
+                pinnedPackages.remove(packageName);
+                saveLayout();
+            }
+        }
+    }
+
+    private void pinApp(String packageName) {
+        if (packageName == null || packageName.length() == 0) return;
+        pinnedPackages.add(packageName);
+        saveLayout();
+        Toast.makeText(this, "برنامه به صفحه اصلی اضافه شد", Toast.LENGTH_SHORT).show();
+        showHome();
     }
 
     private void showAppDrawer() {
         baseScreen();
-
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setPadding(dp(18), dp(14), dp(18), dp(10));
-
-        TextView title = label("برنامه‌ها", 23, WHITE, true);
-        top.addView(title);
-
+        top.addView(label("برنامه‌ها", 22, WHITE, true));
         EditText search = new EditText(this);
         search.setSingleLine(true);
         search.setTextColor(WHITE);
         search.setHintTextColor(MUTED);
         search.setHint("جست‌وجوی برنامه");
         search.setTextSize(15);
-        search.setPadding(dp(14), 0, dp(14), 0);
         search.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(48));
-        searchParams.topMargin = dp(12);
-        top.addView(search, searchParams);
+        top.addView(search, new LinearLayout.LayoutParams(-1, dp(48)));
         root.addView(top);
 
         ScrollView scroll = new ScrollView(this);
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(5);
-        grid.setPadding(dp(8), dp(8), dp(8), dp(24));
+        grid.setPadding(dp(8), dp(8), dp(8), dp(20));
         scroll.addView(grid);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
         Runnable fill = () -> {
             grid.removeAllViews();
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
             PackageManager pm = getPackageManager();
             for (ApplicationInfo app : launchableApps) {
                 String name = pm.getApplicationLabel(app).toString();
-                if (!name.toLowerCase(Locale.ROOT).contains(query)) continue;
-                grid.addView(appTile(app, name), new GridLayout.LayoutParams());
+                if (name.toLowerCase(Locale.ROOT).contains(query)) {
+                    grid.addView(appTile(app, name, true));
+                }
             }
         };
         fill.run();
-        search.addTextChangedListener(new TextWatcher() {
+        search.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             public void onTextChanged(CharSequence s, int start, int before, int count) { fill.run(); }
-            public void afterTextChanged(Editable s) { }
+            public void afterTextChanged(android.text.Editable s) { }
         });
-
-        MaterialButton home = new MaterialButton(this);
-        home.setText("بازگشت به صفحه اصلی");
-        home.setTextColor(WHITE);
-        home.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));
+        MaterialButton home = button("بازگشت به صفحه اصلی", PANEL);
         home.setOnClickListener(v -> showHome());
-        LinearLayout.LayoutParams homeParams = new LinearLayout.LayoutParams(-1, dp(48));
-        homeParams.setMargins(dp(18), dp(8), dp(18), dp(14));
-        root.addView(home, homeParams);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(46));
+        hp.setMargins(dp(18), dp(8), dp(18), dp(12));
+        root.addView(home, hp);
     }
 
-    private View appTile(ApplicationInfo app, String name) {
+    private View appTile(ApplicationInfo app, String name, boolean draggable) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(3), dp(10), dp(3), dp(10));
-
+        tile.setPadding(dp(3), dp(8), dp(3), dp(8));
         ImageView icon = new ImageView(this);
-        Drawable drawable = app.loadIcon(getPackageManager());
-        icon.setImageDrawable(drawable);
+        icon.setImageDrawable(app.loadIcon(getPackageManager()));
         tile.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
-
         TextView caption = label(name, 10, WHITE, false);
         caption.setGravity(Gravity.CENTER);
         caption.setMaxLines(2);
-        LinearLayout.LayoutParams captionParams = new LinearLayout.LayoutParams(-1, dp(34));
-        captionParams.topMargin = dp(5);
-        tile.addView(caption, captionParams);
-
+        tile.addView(caption, new LinearLayout.LayoutParams(-1, dp(34)));
         tile.setOnClickListener(v -> {
             Intent launch = getPackageManager().getLaunchIntentForPackage(app.packageName);
             if (launch != null) startActivity(launch);
         });
+        if (draggable) {
+            tile.setOnLongClickListener(v -> {
+                ClipData data = ClipData.newPlainText("app_package", app.packageName);
+                View.DragShadowBuilder shadow = new View.DragShadowBuilder(tile);
+                tile.startDragAndDrop(data, shadow, null, 0);
+                Toast.makeText(this, "برنامه را روی صفحه اصلی رها کنید", Toast.LENGTH_SHORT).show();
+                return true;
+            });
+        } else {
+            tile.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this).setItems(
+                        new String[]{"حذف از صفحه اصلی"},
+                        (d, which) -> {
+                            pinnedPackages.remove(app.packageName);
+                            saveLayout();
+                            showHome();
+                        }).show();
+                return true;
+            });
+        }
         return tile;
     }
 
+    private void showWidgetPicker() {
+        List<AppWidgetProviderInfo> providers = widgetManager.getInstalledProviders();
+        if (providers == null || providers.isEmpty()) {
+            new AlertDialog.Builder(this).setMessage("هیچ ویجت سازگاری روی دستگاه پیدا نشد.")
+                    .setPositiveButton("باشه", null).show();
+            return;
+        }
+        String[] names = new String[providers.size()];
+        for (int i = 0; i < providers.size(); i++) {
+            CharSequence label = providers.get(i).loadLabel(getPackageManager());
+            names[i] = label == null ? providers.get(i).provider.getPackageName() : label.toString();
+        }
+        new AlertDialog.Builder(this).setTitle("انتخاب ویجت")
+                .setItems(names, (dialog, which) -> bindWidget(providers.get(which)))
+                .setNegativeButton("انصراف", null).show();
+    }
+
+    private void bindWidget(AppWidgetProviderInfo info) {
+        pendingWidgetId = widgetHost.allocateAppWidgetId();
+        boolean bound = widgetManager.bindAppWidgetIdIfAllowed(pendingWidgetId, info.provider);
+        if (bound) {
+            finishWidgetSetup(pendingWidgetId, info);
+        } else {
+            Intent bind = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
+            bind.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId);
+            bind.putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
+            startActivityForResult(bind, REQUEST_BIND_WIDGET);
+        }
+    }
+
+    private void finishWidgetSetup(int id, AppWidgetProviderInfo info) {
+        if (info.configure != null) {
+            Intent configure = new Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE);
+            configure.setComponent(info.configure);
+            configure.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+            startActivityForResult(configure, REQUEST_CONFIGURE_WIDGET);
+        } else {
+            saveWidgetId(id);
+            showHome();
+        }
+    }
+
+    private void saveWidgetId(int id) {
+        if (!widgetIds.contains(id)) widgetIds.add(id);
+        saveLayout();
+        showHome();
+    }
+
+    private void addExistingWidget(int id) {
+        AppWidgetProviderInfo info = widgetManager.getAppWidgetInfo(id);
+        if (info == null) return;
+        AppWidgetHostView hostView = widgetHost.createView(this, id, info);
+        hostView.setAppWidget(id, info);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(10);
+        homeContent.addView(hostView, Math.max(2, homeContent.getChildCount() - 2), params);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_BIND_WIDGET || requestCode == REQUEST_CONFIGURE_WIDGET) {
+            if (resultCode == Activity.RESULT_OK && pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                AppWidgetProviderInfo info = widgetManager.getAppWidgetInfo(pendingWidgetId);
+                if (info != null) saveWidgetId(pendingWidgetId);
+            } else if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                widgetHost.deleteAppWidgetId(pendingWidgetId);
+            }
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+        }
+    }
+
     private void showSettings() {
-        String[] options = {
-                "اطلاعات لانچر",
-                "مدیریت ویجت‌ها (در مرحله بعد)",
-                "تنظیم تصویر پس‌زمینه (در مرحله بعد)"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle("تنظیمات لانچر")
+        String[] options = {"افزودن ویجت", "اطلاعات لانچر"};
+        new AlertDialog.Builder(this).setTitle("تنظیمات لانچر")
                 .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
-                        new AlertDialog.Builder(this)
-                                .setTitle("درباره لانچر")
-                                .setMessage("IRANZAMIN Launcher\nنسخه ۱.۰ آزمایشی\nساخته‌شده با Java و Material Components")
-                                .setPositiveButton("باشه", null)
-                                .show();
-                    } else {
-                        Toast.makeText(this, "این قابلیت در مرحله بعد ساخته می‌شود.", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("بستن", null)
-                .show();
+                    if (which == 0) showWidgetPicker();
+                    else new AlertDialog.Builder(this).setTitle("درباره لانچر")
+                            .setMessage("IRANZAMIN Launcher\nنسخه ۱.۱ آزمایشی\nJava + Material Components")
+                            .setPositiveButton("باشه", null).show();
+                }).setNegativeButton("بستن", null).show();
+    }
+
+    private MaterialButton button(String text, int color) {
+        MaterialButton b = new MaterialButton(this);
+        b.setText(text);
+        b.setTextSize(13);
+        b.setTextColor(WHITE);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
+        return b;
     }
 
     private TextView label(String value, int size, int color, boolean bold) {
