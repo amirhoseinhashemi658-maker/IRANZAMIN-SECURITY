@@ -45,11 +45,20 @@ import java.util.Locale;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
-    private static final int BG = Color.rgb(10, 14, 22);
-    private static final int PANEL = Color.rgb(25, 33, 47);
-    private static final int ACCENT = Color.rgb(0, 174, 220);
-    private static final int WHITE = Color.rgb(245, 248, 255);
-    private static final int MUTED = Color.rgb(160, 174, 194);
+    private int BG, PANEL, ACCENT, WHITE, MUTED;
+    private boolean darkMode = true;
+    private void applyPalette() {
+        darkMode = prefs.getBoolean("dark_mode", true);
+        if (darkMode) {
+            BG = Color.rgb(12, 17, 27); PANEL = Color.rgb(27, 37, 53);
+            ACCENT = Color.rgb(35, 155, 225); WHITE = Color.rgb(245, 248, 252);
+            MUTED = Color.rgb(151, 166, 186);
+        } else {
+            BG = Color.rgb(244, 247, 251); PANEL = Color.rgb(226, 234, 243);
+            ACCENT = Color.rgb(20, 112, 190); WHITE = Color.rgb(25, 36, 52);
+            MUTED = Color.rgb(91, 107, 126);
+        }
+    }
     private static final int HOST_ID = 2048;
     private static final int REQUEST_BIND_WIDGET = 4101;
     private static final int REQUEST_CONFIGURE_WIDGET = 4102;
@@ -70,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        applyPalette();
         widgetManager = AppWidgetManager.getInstance(this);
         widgetHost = new AppWidgetHost(this, HOST_ID);
         pinnedPackages.addAll(prefs.getStringSet("pinned_apps", new HashSet<>()));
@@ -127,9 +137,18 @@ public class MainActivity extends AppCompatActivity {
         header.setPadding(dp(20), dp(8), dp(20), dp(4));
         TextView brand = label("IRANZAMIN", 15, ACCENT, true);
         header.addView(brand, new LinearLayout.LayoutParams(0, dp(42), 1));
+        MaterialButton mode = button(darkMode ? "حالت روز" : "حالت شب", PANEL);
+        mode.setOnClickListener(v -> {
+            prefs.edit().putBoolean("dark_mode", !darkMode).apply();
+            applyPalette();
+            showHome();
+        });
+        header.addView(mode, new LinearLayout.LayoutParams(-2, dp(40)));
         MaterialButton settings = button("تنظیمات", PANEL);
         settings.setOnClickListener(v -> showSettings());
-        header.addView(settings, new LinearLayout.LayoutParams(-2, dp(40)));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(40));
+        sp.setMargins(dp(6), 0, 0, 0);
+        header.addView(settings, sp);
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
@@ -185,17 +204,17 @@ public class MainActivity extends AppCompatActivity {
         renderPinnedApps();
         for (int id : new ArrayList<>(widgetIds)) addExistingWidget(id);
 
-        LinearLayout dock = new LinearLayout(this);
-        dock.setGravity(Gravity.CENTER);
-        dock.setOrientation(LinearLayout.HORIZONTAL);
-        dock.setBackgroundColor(Color.rgb(17, 23, 34));
-        dock.setPadding(dp(8), dp(5), dp(8), dp(5));
-        renderDock(dock);
-        root.addView(dock, new LinearLayout.LayoutParams(-1, dp(76)));
-
-        TextView swipeHint = label("برای دیدن همه برنامه‌ها، صفحه را به بالا بکشید", 11, MUTED, false);
-        swipeHint.setGravity(Gravity.CENTER);
-        root.addView(swipeHint, new LinearLayout.LayoutParams(-1, dp(26)));
+        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setGravity(Gravity.CENTER);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setPadding(dp(14), dp(7), dp(14), dp(9));
+        bottomBar.setBackgroundColor(PANEL);
+        MaterialButton appsButton = button("▦   همه برنامه‌ها", ACCENT);
+        appsButton.setTextSize(15);
+        appsButton.setCornerRadius(dp(18));
+        appsButton.setOnClickListener(v -> showAppDrawer());
+        bottomBar.addView(appsButton, new LinearLayout.LayoutParams(-1, dp(52)));
+        root.addView(bottomBar, new LinearLayout.LayoutParams(-1, dp(68)));
     }
 
     private void renderPinnedApps() {
@@ -209,7 +228,7 @@ public class MainActivity extends AppCompatActivity {
         for (String packageName : new ArrayList<>(pinnedPackages)) {
             try {
                 ApplicationInfo app = pm.getApplicationInfo(packageName, 0);
-                if (count < 4) { count++; continue; }
+                count++;
                 View tile = appTile(app, pm.getApplicationLabel(app).toString(), false);
                 GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
                 cell.width = 0;
@@ -440,11 +459,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showSettings() {
-        String[] options = {"افزودن ویجت", "اطلاعات لانچر"};
+        String[] options = {"افزودن ویجت", "حالت روز / شب", "اطلاعات لانچر"};
         new AlertDialog.Builder(this).setTitle("تنظیمات لانچر")
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) showWidgetPicker();
-                    else new AlertDialog.Builder(this).setTitle("درباره لانچر")
+                    else if (which == 1) {
+                        prefs.edit().putBoolean("dark_mode", !darkMode).apply();
+                        applyPalette();
+                        showHome();
+                    } else new AlertDialog.Builder(this).setTitle("درباره لانچر")
                             .setMessage("IRANZAMIN Launcher\nنسخه ۱.۱ آزمایشی\nJava + Material Components")
                             .setPositiveButton("باشه", null).show();
                 }).setNegativeButton("بستن", null).show();
