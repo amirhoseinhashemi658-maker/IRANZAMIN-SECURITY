@@ -15,6 +15,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -277,7 +278,7 @@ public class MainActivity extends AppCompatActivity {
             tile.setOnLongClickListener(v -> {
                 ClipData data = ClipData.newPlainText("app_package", app.packageName);
                 View.DragShadowBuilder shadow = new View.DragShadowBuilder(tile);
-                tile.startDragAndDrop(data, shadow, null, 0);
+                if (Build.VERSION.SDK_INT >= 24) tile.startDragAndDrop(data, shadow, null, 0);\n                else tile.startDrag(data, shadow, null, 0);
                 Toast.makeText(this, "برنامه را روی صفحه اصلی رها کنید", Toast.LENGTH_SHORT).show();
                 return true;
             });
@@ -338,6 +339,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void cancelPendingWidget() {
+        if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            widgetHost.deleteAppWidgetId(pendingWidgetId);
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+        }
+    }
+
     private void saveWidgetId(int id) {
         if (!widgetIds.contains(id)) widgetIds.add(id);
         saveLayout();
@@ -356,14 +364,21 @@ public class MainActivity extends AppCompatActivity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_BIND_WIDGET || requestCode == REQUEST_CONFIGURE_WIDGET) {
+        if (requestCode == REQUEST_BIND_WIDGET) {
             if (resultCode == Activity.RESULT_OK && pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 AppWidgetProviderInfo info = widgetManager.getAppWidgetInfo(pendingWidgetId);
-                if (info != null) saveWidgetId(pendingWidgetId);
-            } else if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                widgetHost.deleteAppWidgetId(pendingWidgetId);
+                if (info != null) finishWidgetSetup(pendingWidgetId, info);
+                else cancelPendingWidget();
+            } else {
+                cancelPendingWidget();
             }
-            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+        } else if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+            if (resultCode == Activity.RESULT_OK && pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                saveWidgetId(pendingWidgetId);
+                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+            } else {
+                cancelPendingWidget();
+            }
         }
     }
 
