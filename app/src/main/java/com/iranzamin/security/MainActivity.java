@@ -278,7 +278,8 @@ public class MainActivity extends AppCompatActivity {
             tile.setOnLongClickListener(v -> {
                 ClipData data = ClipData.newPlainText("app_package", app.packageName);
                 View.DragShadowBuilder shadow = new View.DragShadowBuilder(tile);
-                if (Build.VERSION.SDK_INT >= 24) tile.startDragAndDrop(data, shadow, null, 0);\n                else tile.startDrag(data, shadow, null, 0);
+                if (Build.VERSION.SDK_INT >= 24) tile.startDragAndDrop(data, shadow, null, 0);
+                else tile.startDrag(data, shadow, null, 0);
                 Toast.makeText(this, "برنامه را روی صفحه اصلی رها کنید", Toast.LENGTH_SHORT).show();
                 return true;
             });
