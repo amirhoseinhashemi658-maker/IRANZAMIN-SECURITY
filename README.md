@@ -1,25 +1,34 @@
 # IRANZAMIN-SECURITY
 
-**Iran Zamin Security** is a lightweight Android security-information application.
+**IRANZAMIN Launcher** — an Android home-screen and app-drawer prototype maintained in this repository.
 
-## Project decisions
+## Current direction
+
+The project has been redirected from a security dashboard to an Android launcher.
 
 - Main language: Java
 - UI toolkit: Material Components for Android
 - UI screens: built programmatically in Java (no XML layout files)
 - Minimum Android version: Android 6.0 (API 23)
-- Initial test device: Samsung Galaxy S5 running Android 10
+- Primary test device: Samsung Galaxy S5 running Android 10
 
-AndroidManifest.xml and Gradle build files are required project configuration; they are not XML screen layouts.
+AndroidManifest.xml and Gradle files remain necessary configuration; they are not XML screen layouts.
 
-## Current status
+## Current prototype
 
-The repository contains an initial dashboard prototype and a GitHub Actions workflow that builds a debug APK. The dashboard is not a malware scanner yet. Security checks will be implemented and tested incrementally, with Android platform limitations clearly documented.
+- Home screen with clock and date
+- App drawer with installed launchable apps
+- Five-column app grid
+- App search
+- Basic launcher settings/about dialog
+- HOME intent filter so Android can offer it as a default launcher
+
+Widgets, wallpaper selection, icon customization, and multi-page home-screen editing are not implemented yet. They will be added after the core launcher is tested on the Galaxy S5.
 
 ## Build
 
-The GitHub Actions workflow runs on pushes to `main` and can also be started manually from the Actions tab. When a build succeeds, download the **IRANZAMIN-SECURITY-debug** artifact from that workflow run.
+GitHub Actions builds a debug APK on pushes to `main`. Download the **IRANZAMIN-SECURITY-debug** artifact from the Actions run.
 
-## Important
+## Safety and scope
 
-This project does not claim to detect all malware or provide system-wide protection. Do not store passwords, banking credentials, signing keys, or other secrets in this public repository.
+This is a launcher, not a security scanner. It does not claim to detect malware or provide system-wide protection.
